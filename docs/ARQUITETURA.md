@@ -35,5 +35,7 @@ Janela WinUI (apresentação)
 ## Operação e segurança
 
 - A configuração preferencial está em `%USERPROFILE%\.servicedesk\application.properties`; ela inclui chave API, conta e caixa de entrada. O ID de usuário legado é preservado no arquivo, mas não substitui o agente atribuído.
+- A chave da API é cifrada com DPAPI (usuário atual) por `ConfiguracaoLocal`/`ProtecaoSegredo`; o endereço exige HTTPS (HTTP só em loopback para testes) e redirecionamentos não são seguidos, para não reenviar a chave a outro host.
+- O atualizador só troca os arquivos se `ServiceDesk.exe` e `ServiceDesk.dll` novos estiverem assinados pelo mesmo certificado da versão em uso (`VerificacaoAssinatura`).
 - Erros devem ser úteis sem conter token, senha ou string de conexão.
 - O pacote é iniciado pelo atalho instalado/Start Menu.

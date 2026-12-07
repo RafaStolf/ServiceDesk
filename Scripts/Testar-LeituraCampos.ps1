@@ -53,6 +53,18 @@ try {
     if ($texto -match 'TOKEN-FICTICIO|TEXTO-NAO-EXPORTAR|NOME-NAO-EXPORTAR|ANEXO-NAO-EXPORTAR') { throw 'Dados desnecessarios foram exportados.' }
     if ([LeituraCamposHandler]::Calls -ne 2) { throw 'Paginacao nao foi executada.' }
     Write-Host "OK: PowerShell $($PSVersionTable.PSVersion), leitura real do script, token com =, paginacao GET e metadados sem conteudo."
+
+    # Chave cifrada pelo aplicativo (DPAPI do usuario atual) tambem e lida pelo script.
+    Add-Type -AssemblyName System.Security
+    $entropia = [Text.Encoding]::UTF8.GetBytes('ServiceDesk.application.properties.v1')
+    $cifrado = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($fixtureToken), $entropia, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+    @('chatwoot.base-url=https://chatwoot.invalid', "chatwoot.api-access-token.dpapi=$([Convert]::ToBase64String($cifrado))") |
+        Set-Content -LiteralPath $config -Encoding utf8
+    [LeituraCamposHandler]::Calls = 0
+    Remove-Item -LiteralPath $destino -Force
+    & "$PSScriptRoot/Exportar-CamposConversa.ps1" -Configuracao $config -Destino $destino
+    if ([LeituraCamposHandler]::Calls -ne 2 -or (Get-Content -LiteralPath $destino -Raw) -match 'TOKEN-FICTICIO') { throw 'Chave cifrada nao foi lida corretamente.' }
+    Write-Host 'OK: chave cifrada com DPAPI lida pelo script de exportacao.'
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Variable ServiceDeskFixtureHandler -Scope Global -ErrorAction SilentlyContinue

@@ -20,6 +20,14 @@ $base = $null
 if (![Uri]::TryCreate($propriedades['chatwoot.base-url'], [UriKind]::Absolute, [ref]$base) -or $base.Scheme -ne 'https' -or $base.UserInfo) {
     throw 'A configuracao precisa de um endereco HTTPS sem credenciais na URL.'
 }
+if (!$propriedades['chatwoot.api-access-token'] -and $propriedades['chatwoot.api-access-token.dpapi']) {
+    # O ServiceDesk grava a chave cifrada com a DPAPI do usuario atual (mesma entropia de ProtecaoSegredo.cs).
+    Add-Type -AssemblyName System.Security
+    $entropia = [Text.Encoding]::UTF8.GetBytes('ServiceDesk.application.properties.v1')
+    $cifrado = [Convert]::FromBase64String($propriedades['chatwoot.api-access-token.dpapi'])
+    $aberto = [Security.Cryptography.ProtectedData]::Unprotect($cifrado, $entropia, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+    $propriedades['chatwoot.api-access-token'] = [Text.Encoding]::UTF8.GetString($aberto)
+}
 if (!$propriedades['chatwoot.api-access-token']) { throw 'Chave nao encontrada na configuracao local.' }
 Add-Type -AssemblyName System.Net.Http
 $handler = New-Object System.Net.Http.HttpClientHandler

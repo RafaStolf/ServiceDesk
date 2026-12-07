@@ -89,6 +89,8 @@ public sealed class AtualizacaoAplicativoService
             var versao = FileVersionInfo.GetVersionInfo(Path.Combine(stage, "ServiceDesk.exe")).FileVersion;
             if (!Version.TryParse(versao, out var arquivoVersao) || arquivoVersao != atualizacao.Versao)
                 throw new InvalidOperationException("A versão do executável não corresponde à atualização.");
+            VerificacaoAssinatura.ExigirMesmoPublicador(Environment.ProcessPath ?? Path.Combine(target, "ServiceDesk.exe"),
+                Path.Combine(stage, "ServiceDesk.exe"), Path.Combine(stage, "ServiceDesk.dll"));
             var script = Path.Combine(work, "Atualizar.ps1");
             using (var recurso = typeof(AtualizacaoAplicativoService).Assembly.GetManifestResourceStream("ServiceDesk.Scripts.Atualizar.ps1")
                 ?? throw new InvalidOperationException("Atualizador não encontrado."))

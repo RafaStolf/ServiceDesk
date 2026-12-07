@@ -120,6 +120,7 @@ Verificar(adiada.EstaAdiado && adiada.SituacaoText == "Adiada até a próxima re
 await MetricasTests.ExecutarAsync();
 await ResolvidosTests.ExecutarAsync();
 AlertasTests.Executar();
+await SegurancaTests.ExecutarAsync();
 Verificar(ChatwootTempoReal.LerAlteracao(Mensagem("""{"message":{"event":"message.created","data":{"account_id":1,"inbox_id":12,"conversation_id":345}}}"""), 1)
     == new ChatwootTempoReal.Alteracao(12, 345), "mensagem do Chatwoot agenda atualização no escopo do ticket");
 Verificar(ChatwootTempoReal.LerAlteracao(Mensagem("""{"message":{"event":"assignee.changed","data":{"account_id":1,"inbox_id":42,"id":345}}}"""), 1)
