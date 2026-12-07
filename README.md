@@ -18,7 +18,7 @@ O ServiceDesk somente lê dados do Chatwoot. Ele não envia mensagens, não alte
 
 Ao abrir o aplicativo, abra **Configurações → Chatwoot** e informe o endereço, a chave API pessoal, o ID da conta e o ID da caixa de entrada. A chave fica oculta por padrão; use **Mostrar chave da API** apenas quando necessário.
 
-A configuração é salva somente no perfil Windows do usuário, em `%USERPROFILE%\.servicedesk\application.properties`, e não deve ser enviada ao GitHub. Em **Configurações → Fila**, o modo padrão atualiza a fila ao receber eventos do Chatwoot. Você pode desativar o tempo real e escolher um intervalo fixo de 1 a 120 minutos. Em **Alertas**, ajuste o limite de minutos e as notificações.
+A configuração é salva somente no perfil Windows do usuário, em `%USERPROFILE%\.servicedesk\application.properties`, e não deve ser enviada ao GitHub. A chave da API é gravada cifrada com a DPAPI do Windows (`chatwoot.api-access-token.dpapi`), legível apenas pelo mesmo usuário no mesmo computador; uma chave antiga em texto puro é cifrada automaticamente na primeira leitura. O endereço precisa ser HTTPS. Em **Configurações → Fila**, o modo padrão atualiza a fila ao receber eventos do Chatwoot. Você pode desativar o tempo real e escolher um intervalo fixo de 1 a 120 minutos. Em **Alertas**, ajuste o limite de minutos e as notificações.
 
 ## Requisitos para desenvolvimento
 
@@ -63,7 +63,7 @@ Como alternativa portátil, baixe **ServiceDesk-win-x64.zip**, extraia todo o co
 
 Em **Configurações**, a aba **Chatwoot** reúne endereço HTTPS, conta, chave da API, agente e caixa de entrada. A aba **Fila** permite usar tempo real, intervalo fixo ou atualização manual. Em tempo real, uma consulta de contingência roda a cada minuto enquanto o WebSocket estiver indisponível. **Aparência** permite escolher tema e cor; **Alertas** controla o limite, as notificações do Windows e o som. A aba **Sobre** mostra a versão instalada, **Verificar atualizações** e **Atualizar**.
 
-Ao verificar, o aplicativo consulta as versões públicas no GitHub. Havendo versão nova, **Atualizar** baixa o pacote, verifica SHA-256, fecha o aplicativo, substitui os arquivos e reinicia no mesmo caminho, preservando os atalhos e configurações. Um backup permite restaurar os arquivos anteriores se a substituição ou inicialização falhar. A atualização exige Windows x64 e permissão de escrita na pasta da versão portátil. Uma instalação MSIX precisa migrar para a versão portátil; não é substituída por esse mecanismo. As versões antigas que apenas abrem a página de download precisam atualizar manualmente uma última vez.
+Ao verificar, o aplicativo consulta as versões públicas no GitHub. Havendo versão nova, **Atualizar** baixa o pacote, verifica SHA-256, a assinatura da lista `SHA256SUMS.txt.p7s` e a assinatura Authenticode do executável (mesmo certificado da versão em uso), fecha o aplicativo, substitui os arquivos e reinicia no mesmo caminho, preservando os atalhos e configurações. Um backup permite restaurar os arquivos anteriores se a substituição ou inicialização falhar. A atualização exige Windows x64 e permissão de escrita na pasta da versão portátil. Uma instalação MSIX precisa migrar para a versão portátil; não é substituída por esse mecanismo. As versões antigas que apenas abrem a página de download precisam atualizar manualmente uma última vez.
 
 As configurações em `%USERPROFILE%\.servicedesk` são preservadas. Em **Configurações → Alertas → Testar notificação do Windows**, o aplicativo verifica se o Windows registrou o aviso na Central de Notificações.
 

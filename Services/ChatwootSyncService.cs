@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using ServiceDesk.Models;
@@ -11,7 +10,9 @@ public sealed class ChatwootSyncService : IDisposable
     private readonly HttpClient _httpClient;
     private readonly ConfiguracaoChatwoot _configuracao;
 
-    public ChatwootSyncService(ConfiguracaoChatwoot configuracao) : this(configuracao, new HttpClient()) { }
+    // Sem redirecionamento automático: o cabeçalho api_access_token seria reenviado a outro host.
+    public ChatwootSyncService(ConfiguracaoChatwoot configuracao)
+        : this(configuracao, new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })) { }
 
     internal ChatwootSyncService(ConfiguracaoChatwoot configuracao, HttpClient cliente)
     {
@@ -19,7 +20,6 @@ public sealed class ChatwootSyncService : IDisposable
         _httpClient = cliente;
         _httpClient.BaseAddress = new Uri(configuracao.BaseUrl + "/");
         _httpClient.Timeout = TimeSpan.FromSeconds(30);
-        _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", configuracao.Token);
         _httpClient.DefaultRequestHeaders.Add("api_access_token", configuracao.Token);
     }
 
@@ -307,10 +307,23 @@ public sealed class ChatwootSyncService : IDisposable
     {
         using var resposta = await _httpClient.GetAsync(caminho, cancellationToken);
         if (!resposta.IsSuccessStatusCode)
-            throw new HttpRequestException($"O Chatwoot retornou {(int)resposta.StatusCode} ({resposta.ReasonPhrase}).", null, resposta.StatusCode);
+            throw new HttpRequestException(DescreverFalha(resposta.StatusCode, resposta.ReasonPhrase), null, resposta.StatusCode);
         await using var stream = await resposta.Content.ReadAsStreamAsync(cancellationToken);
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
     }
+
+    /// <summary>Traduz o status HTTP em uma orientação para o analista, sem expor a chave ou a URL.</summary>
+    internal static string DescreverFalha(HttpStatusCode status, string? motivo) => status switch
+    {
+        HttpStatusCode.Unauthorized => "A chave da API foi recusada pelo Chatwoot. Confira ou gere uma nova em Configurações → Chatwoot.",
+        HttpStatusCode.Forbidden => "Sua chave não tem permissão para esta conta ou caixa de entrada. Confira os IDs em Configurações → Chatwoot.",
+        HttpStatusCode.NotFound => "O Chatwoot não encontrou a conta, a caixa de entrada ou o ticket. Confira os IDs em Configurações → Chatwoot.",
+        HttpStatusCode.TooManyRequests => "O Chatwoot limitou as consultas por excesso de requisições. Aguarde alguns minutos antes de atualizar.",
+        HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout => "O Chatwoot demorou para responder. Tente novamente em instantes.",
+        >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest => "O endereço do Chatwoot redirecionou a consulta. Informe o endereço final, com https, em Configurações → Chatwoot.",
+        >= HttpStatusCode.InternalServerError => $"O Chatwoot está indisponível no momento ({(int)status}). Tente novamente em instantes.",
+        _ => $"O Chatwoot retornou {(int)status} ({motivo})."
+    };
 
     private static DateTimeOffset? LerData(JsonElement elemento, string propriedade)
     {

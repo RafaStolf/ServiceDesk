@@ -16,6 +16,7 @@
     <Compile Include="../../Services/MensagemChatwoot.cs" Link="MensagemChatwoot.cs" />
     <Compile Include="../../Services/ConfiguracaoChatwoot.cs" Link="ConfiguracaoChatwoot.cs" />
     <Compile Include="../../Services/ConfiguracaoLocal.cs" Link="ConfiguracaoLocal.cs" />
+    <Compile Include="../../Services/ProtecaoSegredo.cs" Link="ProtecaoSegredo.cs" />
     <Compile Include="../../Services/ExportacaoAtendimento.cs" Link="ExportacaoAtendimento.cs" />
   </ItemGroup>
 </Project>
