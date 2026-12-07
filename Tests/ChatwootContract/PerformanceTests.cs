@@ -70,7 +70,7 @@ internal static class PerformanceTests
                 Interlocked.Increment(ref Historicos);
                 json = caminho.Contains("before=")
                     ? """{"payload":[]}"""
-                    : $$"""{"payload":[{"id":1,"created_at":1794340000,"message_type":1,"private":false,"sender":{"id":{{Agente}},"type":"user"}},{"id":2,"created_at":1794340010,"message_type":0,"private":false,"sender":{"id":20,"type":"contact"}}]}""";
+                    : $$$$"""{"payload":[{"id":1,"created_at":1794340000,"message_type":1,"private":false,"sender":{"id":{{{{Agente}}}},"type":"user"}},{"id":2,"created_at":1794340010,"message_type":0,"private":false,"sender":{"id":20,"type":"contact"}}]}""";
             }
             else if (caminho.Contains("/conversations?"))
             {
@@ -78,7 +78,7 @@ internal static class PerformanceTests
                 if (caminho.Contains("page=2")) throw new InvalidOperationException("Página 2 não deveria ser pedida.");
                 json = SemConversas || !caminho.Contains("status=open")
                     ? """{"data":{"payload":[]}}"""
-                    : $$"""{"data":{"payload":[{"id":10,"status":"open","last_activity_at":{{UltimaAtividade}},"meta":{"assignee":{"id":{{Agente}},"type":"user"},"sender":{"name":"Contato"}}}]}}""";
+                    : $$$$"""{"data":{"payload":[{"id":10,"status":"open","last_activity_at":{{{{UltimaAtividade}}}},"meta":{"assignee":{"id":{{{{Agente}}}},"type":"user"},"sender":{"name":"Contato"}}}]}}""";
             }
             else throw new InvalidOperationException("Caminho inesperado: " + caminho);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
