@@ -12,7 +12,7 @@ public sealed class MetricasChatwootService : IDisposable
     private readonly HttpClient _http;
     private readonly ConfiguracaoChatwoot _configuracao;
     public MetricasChatwootService(ConfiguracaoChatwoot configuracao)
-        : this(configuracao, new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })) { }
+        : this(configuracao, ConexaoHttp.NovoClienteChatwoot()) { }
     internal MetricasChatwootService(ConfiguracaoChatwoot configuracao, HttpClient cliente)
     {
         _configuracao = configuracao;
