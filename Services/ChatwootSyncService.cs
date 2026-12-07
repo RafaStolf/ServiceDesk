@@ -10,9 +10,9 @@ public sealed class ChatwootSyncService : IDisposable
     private readonly HttpClient _httpClient;
     private readonly ConfiguracaoChatwoot _configuracao;
 
-    // Sem redirecionamento automático: o cabeçalho api_access_token seria reenviado a outro host.
+    // Handler compartilhado e sem redirecionamento automático (ver ConexaoHttp).
     public ChatwootSyncService(ConfiguracaoChatwoot configuracao)
-        : this(configuracao, new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })) { }
+        : this(configuracao, ConexaoHttp.NovoClienteChatwoot()) { }
 
     internal ChatwootSyncService(ConfiguracaoChatwoot configuracao, HttpClient cliente)
     {
@@ -23,7 +23,17 @@ public sealed class ChatwootSyncService : IDisposable
         _httpClient.DefaultRequestHeaders.Add("api_access_token", configuracao.Token);
     }
 
-    public async Task<IReadOnlyList<AtendimentoMonitorado>> SincronizarAsync(CancellationToken cancellationToken)
+    /// <summary>Tamanho fixo de página da listagem de conversas do Chatwoot (ConversationFinder).</summary>
+    internal const int TamanhoPaginaConversas = 25;
+
+    public Task<IReadOnlyList<AtendimentoMonitorado>> SincronizarAsync(CancellationToken cancellationToken) =>
+        SincronizarAsync(null, cancellationToken);
+
+    /// <summary>
+    /// Lê a fila. Com <paramref name="cache"/>, o histórico de mensagens só é consultado nas conversas
+    /// cujo <c>last_activity_at</c> ou agente atribuído mudou desde a última sincronização.
+    /// </summary>
+    internal async Task<IReadOnlyList<AtendimentoMonitorado>> SincronizarAsync(CacheInteracoes? cache, CancellationToken cancellationToken)
     {
         var conversas = (await BuscarConversasAsync("open", cancellationToken))
             .Concat(await BuscarConversasAsync("snoozed", cancellationToken))
@@ -35,11 +45,12 @@ public sealed class ChatwootSyncService : IDisposable
         var tarefas = conversas.Select(async conversa =>
         {
             await limite.WaitAsync(cancellationToken);
-            try { return await ConverterConversaAsync(conversa, cancellationToken); }
+            try { return await ConverterConversaAsync(conversa, cache, cancellationToken); }
             finally { limite.Release(); }
         });
 
         var resultado = await Task.WhenAll(tarefas);
+        cache?.ManterSomente(resultado.Select(item => item.Id));
         return resultado.OrderBy(item => item.ReferenciaInteracao).ToList();
     }
 
@@ -71,24 +82,22 @@ public sealed class ChatwootSyncService : IDisposable
             || usuarioId <= 0 || LerTexto(perfil.RootElement, "name") is not { Length: > 0 } nome)
             throw new InvalidOperationException("Não foi possível identificar o usuário da chave da API no Chatwoot.");
 
-        var meus = new List<AtendimentoMonitorado>();
-        var indisponiveis = 0;
-        foreach (var conversa in resolvidos)
+        // Históricos consultados em paralelo (até 5, como na fila), preservando a ordem da página.
+        using var limite = new SemaphoreSlim(5);
+        var verificacoes = resolvidos.Select(ConverterConversa).Select(async atendimento =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var atendimento = ConverterConversa(conversa);
-            try
-            {
-                if (atendimento.AgenteAtribuidoId == usuarioId ||
-                    await TemVinculoNoHistoricoAsync(atendimento.Id, nome, cancellationToken))
-                    meus.Add(atendimento);
-            }
+            if (atendimento.AgenteAtribuidoId == usuarioId) return (atendimento, Meu: true, Indisponivel: false);
+            await limite.WaitAsync(cancellationToken);
+            try { return (atendimento, Meu: await TemVinculoNoHistoricoAsync(atendimento.Id, nome, cancellationToken), Indisponivel: false); }
             catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             {
-                indisponiveis++;
+                return (atendimento, Meu: false, Indisponivel: true);
             }
-        }
-        return new PaginaResolvidos(meus, true, indisponiveis);
+            finally { limite.Release(); }
+        }).ToList();
+        var resultados = await Task.WhenAll(verificacoes);
+        return new PaginaResolvidos(resultados.Where(item => item.Meu).Select(item => item.atendimento).ToList(),
+            true, resultados.Count(item => item.Indisponivel));
     }
 
     private async Task<bool> TemVinculoNoHistoricoAsync(long id, string nome, CancellationToken cancellationToken)
@@ -189,7 +198,8 @@ public sealed class ChatwootSyncService : IDisposable
         {
             var itens = await BuscarPaginaDeConversasAsync(status, "me", pagina, cancellationToken);
             conversas.AddRange(itens);
-            if (itens.Count == 0) break;
+            // Página incompleta é a última: evita um GET extra, sempre vazio, por situação.
+            if (itens.Count < TamanhoPaginaConversas) break;
         }
         return conversas;
     }
@@ -203,10 +213,15 @@ public sealed class ChatwootSyncService : IDisposable
             .Select(item => item.Clone()).ToList();
     }
 
-    private async Task<AtendimentoMonitorado> ConverterConversaAsync(JsonElement conversa, CancellationToken cancellationToken)
+    private async Task<AtendimentoMonitorado> ConverterConversaAsync(JsonElement conversa, CacheInteracoes? cache, CancellationToken cancellationToken)
     {
         var atendimento = ConverterConversa(conversa);
-        var interacoes = await BuscarInteracoesAsync(atendimento.Id, atendimento.AgenteAtribuidoId ?? long.MinValue, cancellationToken);
+        var versao = new CacheInteracoes.Versao(atendimento.UltimaAtividadeEm, atendimento.AgenteAtribuidoId);
+        if (cache?.Obter(atendimento.Id, versao) is not { } interacoes)
+        {
+            interacoes = await BuscarInteracoesAsync(atendimento.Id, atendimento.AgenteAtribuidoId ?? long.MinValue, cancellationToken);
+            cache?.Guardar(atendimento.Id, versao, interacoes);
+        }
         atendimento.UltimaInteracaoAgenteEm = interacoes.UltimaMinha;
         atendimento.UltimaMensagemClienteEm = interacoes.UltimaCliente;
         atendimento.UltimaMensagemPublicaEm = interacoes.UltimaNoChat;
@@ -263,7 +278,7 @@ public sealed class ChatwootSyncService : IDisposable
 
     private static bool EMensagemDoContato(JsonElement mensagem) => MensagemChatwoot.DoContato(mensagem);
 
-    private sealed record InteracoesDaConversa(DateTimeOffset? UltimaMinha, DateTimeOffset? UltimaCliente, DateTimeOffset? UltimaAtividade)
+    internal sealed record InteracoesDaConversa(DateTimeOffset? UltimaMinha, DateTimeOffset? UltimaCliente, DateTimeOffset? UltimaAtividade)
     {
         public DateTimeOffset? UltimaNoChat => UltimaAtividade ?? (UltimaMinha is null && UltimaCliente is null
             ? null

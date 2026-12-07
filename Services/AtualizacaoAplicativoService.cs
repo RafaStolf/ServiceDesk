@@ -14,7 +14,7 @@ public sealed class AtualizacaoAplicativoService
 
     public async Task<AtualizacaoAplicativo?> VerificarAsync(CancellationToken cancellationToken)
     {
-        using var cliente = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        using var cliente = ConexaoHttp.NovoClientePublico(TimeSpan.FromSeconds(20));
         cliente.DefaultRequestHeaders.UserAgent.ParseAdd("ServiceDesk/" + VersaoAtual);
         using var resposta = await cliente.GetAsync("https://api.github.com/repos/RafaStolf/ServiceDesk/releases/latest", cancellationToken);
         if (resposta.StatusCode == HttpStatusCode.NotFound) return null;
@@ -65,7 +65,7 @@ public sealed class AtualizacaoAplicativoService
         Directory.CreateDirectory(work);
         try
         {
-            using var cliente = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            using var cliente = ConexaoHttp.NovoClientePublico(TimeSpan.FromMinutes(10));
             cliente.DefaultRequestHeaders.UserAgent.ParseAdd("ServiceDesk/" + VersaoAtual);
             var publicador = VerificacaoAssinatura.PublicadorAtual(Environment.ProcessPath ?? Path.Combine(target, "ServiceDesk.exe"));
             var listaHashes = await cliente.GetByteArrayAsync(atualizacao.Hash, cancellationToken);

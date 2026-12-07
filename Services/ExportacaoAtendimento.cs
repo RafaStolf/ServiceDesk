@@ -11,7 +11,7 @@ public static class PacoteAtendimento
     // Downloads usam um cliente separado: a chave do Chatwoot nunca é enviada ao servidor de mídia.
     public static async Task SalvarAsync(Stream destino, ExportacaoAtendimento exportacao, CancellationToken cancellationToken)
     {
-        using var cliente = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        using var cliente = ConexaoHttp.NovoClientePublico(TimeSpan.FromMinutes(5));
         using var pacote = new ZipArchive(destino, ZipArchiveMode.Create, leaveOpen: true);
         await EscreverTextoAsync(pacote, "historico.md", exportacao.Texto, cancellationToken);
         await EscreverTextoAsync(pacote, "COMO-USAR.txt",
@@ -34,7 +34,7 @@ public static class PacoteAtendimento
 
     public static async Task SalvarPastaAsync(string pasta, ExportacaoAtendimento exportacao, CancellationToken cancellationToken, string nomeArquivo = "historico.md")
     {
-        using var cliente = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        using var cliente = ConexaoHttp.NovoClientePublico(TimeSpan.FromMinutes(5));
         foreach (var anexo in exportacao.Anexos)
         {
             if (!Uri.TryCreate(anexo.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)

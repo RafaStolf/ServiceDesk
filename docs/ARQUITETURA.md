@@ -15,7 +15,8 @@ Janela WinUI (apresentação)
 ### Responsabilidades
 
 - **Apresentação WinUI:** comandos, filtros, feedback e abertura da conversa no Chatwoot.
-- **MonitoramentoService:** coordena a sincronização remota de leitura.
+- **MonitoramentoService:** coordena a sincronização remota de leitura e mantém o `CacheInteracoes`: o histórico de mensagens só é relido quando `last_activity_at` ou o agente atribuído mudam (validade máxima de 30 min).
+- **ConexaoHttp:** handlers HTTP compartilhados pelo processo (Chatwoot sem redirecionamento; downloads públicos com redirecionamento).
 - **ChatwootSyncService:** única fronteira HTTP; não pode realizar `POST`, `PUT`, `PATCH` ou `DELETE`.
 - **ConfiguracaoLocal:** única leitora de `application.properties`; segredos não são exibidos, versionados nem empacotados.
 - **ConfiguracaoAtualizacaoService:** preferências não sensíveis por usuário no pacote Windows.
