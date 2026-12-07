@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 
 namespace ServiceDesk.Services;
@@ -18,22 +19,56 @@ internal static class VerificacaoAssinatura
     internal enum Situacao { SemAssinatura, Valida, Invalida }
 
     /// <summary>
-    /// Exige que cada arquivo novo esteja assinado, íntegro e pelo mesmo certificado que assinou o executável em uso.
-    /// Uma versão em uso sem assinatura (desenvolvimento ou anterior à assinatura) não impõe a exigência.
+    /// Certificado (SHA-256) que assinou a versão em uso, ou null se ela não for assinada
+    /// (desenvolvimento ou anterior à assinatura). Uma assinatura presente mas recusada pelo Windows
+    /// interrompe a atualização em vez de desligar as verificações.
     /// </summary>
-    public static void ExigirMesmoPublicador(string executavelAtual, params string[] arquivosNovos)
+    public static string? PublicadorAtual(string executavelAtual)
     {
-        if (!OperatingSystem.IsWindows()) return;
-        if (Verificar(executavelAtual) != Situacao.Valida || Certificado(executavelAtual) is not { } esperado) return;
+        if (!OperatingSystem.IsWindows()) return null;
+        return Verificar(executavelAtual) switch
+        {
+            Situacao.SemAssinatura => null,
+            Situacao.Valida => Certificado(executavelAtual)
+                ?? throw new InvalidOperationException("Não foi possível ler o certificado desta versão do ServiceDesk. Reinstale pelo instalador oficial."),
+            _ => throw new InvalidOperationException("O Windows recusou a assinatura desta versão do ServiceDesk. Reinstale pelo instalador oficial antes de atualizar.")
+        };
+    }
 
+    /// <summary>Exige que cada arquivo novo esteja assinado, íntegro e pelo certificado informado.</summary>
+    public static void ExigirMesmoPublicador(string certificadoEsperado, params string[] arquivosNovos)
+    {
         foreach (var arquivo in arquivosNovos)
         {
-            if (Verificar(arquivo) != Situacao.Valida || Certificado(arquivo) is not { } obtido
-                || !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(obtido), Convert.FromHexString(esperado)))
+            if (Verificar(arquivo) != Situacao.Valida || Certificado(arquivo) is not { } obtido || !MesmoCertificado(obtido, certificadoEsperado))
                 throw new InvalidOperationException(
                     $"A atualização não foi instalada: {Path.GetFileName(arquivo)} não está assinado pelo mesmo publicador desta versão.");
         }
     }
+
+    /// <summary>
+    /// Autentica a lista SHA256SUMS.txt com a assinatura CMS destacada publicada na release.
+    /// Como a lista traz o hash do ZIP, isso cobre todos os arquivos do pacote, inclusive o runtime.
+    /// </summary>
+    public static void ExigirListaAssinada(byte[] lista, byte[] assinatura, string certificadoEsperado)
+    {
+        var cms = new SignedCms(new ContentInfo(lista), detached: true);
+        try
+        {
+            cms.Decode(assinatura);
+            cms.CheckSignature(verifySignatureOnly: true);
+        }
+        catch (CryptographicException)
+        {
+            throw new InvalidOperationException("A atualização não foi instalada: a lista de verificação não tem assinatura válida.");
+        }
+        if (cms.SignerInfos.Count != 1 || cms.SignerInfos[0].Certificate is not { } certificado
+            || !MesmoCertificado(certificado.GetCertHashString(HashAlgorithmName.SHA256), certificadoEsperado))
+            throw new InvalidOperationException("A atualização não foi instalada: a lista de verificação não foi assinada pelo publicador desta versão.");
+    }
+
+    private static bool MesmoCertificado(string a, string b) =>
+        CryptographicOperations.FixedTimeEquals(Convert.FromHexString(a), Convert.FromHexString(b));
 
     /// <summary>
     /// Integridade da assinatura. Um certificado próprio, sem raiz confiável no computador, ainda é aceito aqui:

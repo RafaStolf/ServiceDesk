@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace ServiceDesk.Services;
 
-public sealed record AtualizacaoAplicativo(Version Versao, Uri Pagina, Uri Pacote, Uri Hash);
+public sealed record AtualizacaoAplicativo(Version Versao, Uri Pagina, Uri Pacote, Uri Hash, Uri? Assinatura = null);
 
 public sealed class AtualizacaoAplicativoService
 {
@@ -48,7 +48,8 @@ public sealed class AtualizacaoAplicativoService
         }
         var pacote = Asset("ServiceDesk-win-x64.zip");
         var hash = Asset("SHA256SUMS.txt");
-        return pacote is null || hash is null ? null : new AtualizacaoAplicativo(normalizada, pagina, pacote, hash);
+        var assinatura = Asset("SHA256SUMS.txt.p7s");
+        return pacote is null || hash is null ? null : new AtualizacaoAplicativo(normalizada, pagina, pacote, hash, assinatura);
     }
 
     public async Task PrepararAsync(AtualizacaoAplicativo atualizacao, CancellationToken cancellationToken)
@@ -66,7 +67,17 @@ public sealed class AtualizacaoAplicativoService
         {
             using var cliente = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
             cliente.DefaultRequestHeaders.UserAgent.ParseAdd("ServiceDesk/" + VersaoAtual);
-            var checksum = await cliente.GetStringAsync(atualizacao.Hash, cancellationToken);
+            var publicador = VerificacaoAssinatura.PublicadorAtual(Environment.ProcessPath ?? Path.Combine(target, "ServiceDesk.exe"));
+            var listaHashes = await cliente.GetByteArrayAsync(atualizacao.Hash, cancellationToken);
+            if (publicador is not null)
+            {
+                // Versão assinada só aceita pacote cuja lista de hashes foi assinada pelo mesmo certificado.
+                if (atualizacao.Assinatura is null)
+                    throw new InvalidOperationException("Esta release não traz a assinatura da lista de verificação. Baixe o instalador manualmente pela página de releases.");
+                var assinaturaLista = await cliente.GetByteArrayAsync(atualizacao.Assinatura, cancellationToken);
+                VerificacaoAssinatura.ExigirListaAssinada(listaHashes, assinaturaLista, publicador);
+            }
+            var checksum = System.Text.Encoding.UTF8.GetString(listaHashes).TrimStart('\uFEFF');
             var linha = checksum.Split('\n').SingleOrDefault(x => x.Trim().EndsWith("  ServiceDesk-win-x64.zip", StringComparison.Ordinal))
                 ?? throw new InvalidOperationException("Verificação SHA-256 indisponível.");
             var esperado = linha.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
@@ -89,8 +100,8 @@ public sealed class AtualizacaoAplicativoService
             var versao = FileVersionInfo.GetVersionInfo(Path.Combine(stage, "ServiceDesk.exe")).FileVersion;
             if (!Version.TryParse(versao, out var arquivoVersao) || arquivoVersao != atualizacao.Versao)
                 throw new InvalidOperationException("A versão do executável não corresponde à atualização.");
-            VerificacaoAssinatura.ExigirMesmoPublicador(Environment.ProcessPath ?? Path.Combine(target, "ServiceDesk.exe"),
-                Path.Combine(stage, "ServiceDesk.exe"), Path.Combine(stage, "ServiceDesk.dll"));
+            if (publicador is not null)
+                VerificacaoAssinatura.ExigirMesmoPublicador(publicador, Path.Combine(stage, "ServiceDesk.exe"), Path.Combine(stage, "ServiceDesk.dll"));
             var script = Path.Combine(work, "Atualizar.ps1");
             using (var recurso = typeof(AtualizacaoAplicativoService).Assembly.GetManifestResourceStream("ServiceDesk.Scripts.Atualizar.ps1")
                 ?? throw new InvalidOperationException("Atualizador não encontrado."))

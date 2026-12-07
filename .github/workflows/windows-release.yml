@@ -94,6 +94,23 @@ jobs:
           Copy-Item installer-output/ServiceDesk-Setup-win-x64.exe .
           & ./Scripts/Assinar-ArquivosCI.ps1 -SomenteVerificar -Arquivos @('ServiceDesk-Setup-win-x64.exe')
           Get-FileHash ServiceDesk-Setup-win-x64.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  ServiceDesk-Setup-win-x64.exe" } | Add-Content SHA256SUMS.txt
+      - name: Assinar lista de verificação
+        shell: pwsh
+        run: |
+          # Assinatura CMS destacada de SHA256SUMS.txt: o atualizador autentica o ZIP inteiro, não só o executável.
+          Add-Type -AssemblyName System.Security.Cryptography.Pkcs
+          $cert = Get-Item "Cert:\CurrentUser\My\$env:SIGNING_THUMBPRINT"
+          $conteudo = [IO.File]::ReadAllBytes("$env:GITHUB_WORKSPACE/SHA256SUMS.txt")
+          $cms = [System.Security.Cryptography.Pkcs.SignedCms]::new([System.Security.Cryptography.Pkcs.ContentInfo]::new($conteudo), $true)
+          $assinante = [System.Security.Cryptography.Pkcs.CmsSigner]::new($cert)
+          $assinante.DigestAlgorithm = [System.Security.Cryptography.Oid]::new('2.16.840.1.101.3.4.2.1')
+          $assinante.IncludeOption = [System.Security.Cryptography.X509Certificates.X509IncludeOption]::EndCertOnly
+          $cms.ComputeSignature($assinante)
+          [IO.File]::WriteAllBytes("$env:GITHUB_WORKSPACE/SHA256SUMS.txt.p7s", $cms.Encode())
+          $verificacao = [System.Security.Cryptography.Pkcs.SignedCms]::new([System.Security.Cryptography.Pkcs.ContentInfo]::new($conteudo), $true)
+          $verificacao.Decode([IO.File]::ReadAllBytes("$env:GITHUB_WORKSPACE/SHA256SUMS.txt.p7s"))
+          $verificacao.CheckSignature($true)
+          if ($verificacao.SignerInfos[0].Certificate.Thumbprint -ne $env:SIGNING_THUMBPRINT) { throw 'Lista assinada com certificado inesperado.' }
       - name: Testar instalação e desinstalação
         shell: pwsh
         run: ./Scripts/Testar-Instalador.ps1 -InstallerPath "$env:GITHUB_WORKSPACE/ServiceDesk-Setup-win-x64.exe"
@@ -104,6 +121,7 @@ jobs:
             ServiceDesk-win-x64.zip
             ServiceDesk-Setup-win-x64.exe
             SHA256SUMS.txt
+            SHA256SUMS.txt.p7s
             ServiceDesk-Publicador.cer
       - name: Disponibilizar download
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -119,7 +137,7 @@ jobs:
           Configurações existentes no perfil do Windows são preservadas. Notificações do Windows podem não estar disponíveis na versão portátil; os alertas dentro do app permanecem.
           Aplicativo, instalador e desinstalador assinados por Rafael Stolf Silva com certificado próprio. O certificado público acompanha esta release; a confiança local não elimina possíveis avisos do SmartScreen.
           "@ | Set-Content release-notes.txt -Encoding utf8
-          gh release create "v$env:RELEASE_VERSION" ServiceDesk-win-x64.zip ServiceDesk-Setup-win-x64.exe SHA256SUMS.txt ServiceDesk-Publicador.cer --title "ServiceDesk $env:RELEASE_VERSION" --notes-file release-notes.txt --target "$env:GITHUB_SHA"
+          gh release create "v$env:RELEASE_VERSION" ServiceDesk-win-x64.zip ServiceDesk-Setup-win-x64.exe SHA256SUMS.txt SHA256SUMS.txt.p7s ServiceDesk-Publicador.cer --title "ServiceDesk $env:RELEASE_VERSION" --notes-file release-notes.txt --target "$env:GITHUB_SHA"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Remover certificado privado do runner
         if: always()
